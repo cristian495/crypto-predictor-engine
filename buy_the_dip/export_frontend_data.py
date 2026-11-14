@@ -317,21 +317,6 @@ def _build_trade_entry_signal(entry_row: pd.Series | None, signal_params: dict[s
     }
 
 
-def _build_signals_artifact(
-    run_id: str,
-    generated_at: str,
-    signal_items: list[dict[str, Any]],
-) -> dict[str, Any]:
-    return {
-        "schemaVersion": SCHEMA_VERSION,
-        "strategy": STRATEGY_NAME,
-        "source": SOURCE_NAME,
-        "runId": run_id,
-        "generatedAt": generated_at,
-        "symbols": signal_items,
-    }
-
-
 def _build_backtest_artifact(
     run_id: str,
     generated_at: str,
@@ -660,7 +645,6 @@ def main() -> None:
     print(f"  Out dir:     {args.out_dir}")
     print(f"{'=' * 70}\n")
 
-    signal_items: list[dict[str, Any]] = []
     backtest_results: list[dict[str, Any]] = []
     portfolio_contexts: list[dict[str, Any]] = []
 
@@ -678,7 +662,6 @@ def main() -> None:
                 dip_threshold_override=args.threshold,
                 regime=regime,
             )
-            signal_items.append(signal_item)
             backtest_results.append(symbol_backtest)
             portfolio_contexts.append(portfolio_ctx)
             print(
@@ -691,7 +674,8 @@ def main() -> None:
         raise RuntimeError("No symbol data exported. Aborting.")
 
     out_dir = Path(args.out_dir)
-    signals_payload = _build_signals_artifact(run_id=run_id, generated_at=generated_at, signal_items=signal_items)
+    # signals.latest.json eliminado 2026-11-12: la señal actual ya viene embebida
+    # como `currentSignal` en cada símbolo de backtest.latest.json (sin redundancia).
     backtest_payload = _build_backtest_artifact(
         run_id=run_id,
         generated_at=generated_at,
@@ -699,14 +683,9 @@ def main() -> None:
         candle_cap=args.candle_cap,
     )
 
-    signals_path = out_dir / "signals.latest.json"
     backtest_path = out_dir / "backtest.latest.json"
-
-    _write_json(signals_path, signals_payload)
     _write_json(backtest_path, backtest_payload)
-
-    print(f"\nWrote {signals_path}")
-    print(f"Wrote {backtest_path}")
+    print(f"\nWrote {backtest_path}")
 
     # ── Backtest de cartera (capital compartido) ──
     try:
