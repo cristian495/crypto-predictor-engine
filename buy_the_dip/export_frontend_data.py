@@ -70,7 +70,6 @@ from strategy import (
     add_dip_features, compute_exit_levels, generate_signals,
     load_regime_if_enabled, apply_regime_filter,
 )
-from walk_forward import walk_forward_validation
 
 SCHEMA_VERSION = "buy_the_dip.frontend.v2"
 STRATEGY_NAME = "buy_the_dip"
@@ -129,16 +128,6 @@ def _safe_optional_float(value: Any) -> float | None:
         return float(value)
     except Exception:
         return None
-
-
-def _quality_label(stability_score: float) -> str:
-    if stability_score >= 70:
-        return "EXCELLENT"
-    if stability_score >= 55:
-        return "GOOD"
-    if stability_score >= 40:
-        return "MODERATE"
-    return "POOR"
 
 
 def _build_config_snapshot() -> dict[str, Any]:
@@ -361,40 +350,6 @@ def _build_backtest_artifact(
     }
 
 
-def _build_walkforward_artifact(
-    run_id: str,
-    generated_at: str,
-    symbol_results: list[dict[str, Any]],
-    train_months: int,
-    test_months: int,
-    step_months: int,
-    days: int,
-) -> dict[str, Any]:
-    statuses = [item.get("status") for item in symbol_results]
-    if statuses and all(status == "available" for status in statuses):
-        global_status = "available"
-    elif statuses and all(status == "not_available" for status in statuses):
-        global_status = "not_available"
-    else:
-        global_status = "partial"
-
-    return {
-        "schemaVersion": SCHEMA_VERSION,
-        "strategy": STRATEGY_NAME,
-        "source": SOURCE_NAME,
-        "runId": run_id,
-        "generatedAt": generated_at,
-        "status": global_status,
-        "config": {
-            "trainMonths": train_months,
-            "testMonths": test_months,
-            "stepMonths": step_months,
-            "days": days,
-        },
-        "symbolResults": symbol_results,
-    }
-
-
 def _process_symbol(
     symbol: str,
     timeframe: str,
@@ -565,73 +520,6 @@ def _process_symbol(
     return signals_item, symbol_backtest, portfolio_ctx
 
 
-def _build_walkforward_symbol_result(
-    symbol: str,
-    train_months: int,
-    test_months: int,
-    step_months: int,
-    days: int,
-    dip_threshold_override: float | None,
-    min_trades_for_pf: int,
-) -> dict[str, Any]:
-    wf_rows = walk_forward_validation(
-        symbol,
-        train_months=train_months,
-        test_months=test_months,
-        step_months=step_months,
-        total_days=days,
-        dip_threshold=dip_threshold_override,
-    )
-
-    if not wf_rows:
-        return {
-            "symbol": symbol,
-            "status": "not_available",
-            "summary": "Walkforward no disponible para este símbolo (sin ventanas válidas).",
-            "segments": [],
-        }
-
-    segments = [
-        {
-            "segmentId": f"window-{int(row.get('window', idx + 1))}",
-            "window": int(row.get("window", idx + 1)),
-            "trainStart": "",
-            "trainEnd": "",
-            "testStart": _to_iso(row.get("test_start")),
-            "testEnd": _to_iso(row.get("test_end")),
-            "totalReturnPct": _safe_float(row.get("total_return")),
-            "sharpe": _safe_float(row.get("sharpe")),
-            "maxDrawdownPct": _safe_float(row.get("max_dd")),
-            "winRatePct": _safe_float(row.get("win_rate")),
-            "profitFactor": _safe_float(row.get("profit_factor")),
-            "trades": int(_safe_float(row.get("num_trades"), default=0)),
-            "expectancyPct": _safe_float(row.get("expectancy")),
-        }
-        for idx, row in enumerate(wf_rows)
-    ]
-
-    windows_tested = len(segments)
-    positive_windows = sum(1 for row in segments if row["totalReturnPct"] > 0)
-    sharpe_positive = sum(1 for row in segments if row["sharpe"] > 0)
-    pf_positive = sum(1 for row in segments if row["profitFactor"] > 1 and row["trades"] >= min_trades_for_pf)
-
-    positive_windows_pct = (positive_windows / windows_tested) * 100 if windows_tested else 0
-    sharpe_pct = (sharpe_positive / windows_tested) * 100 if windows_tested else 0
-    pf_pct = (pf_positive / windows_tested) * 100 if windows_tested else 0
-
-    stability_score = positive_windows_pct * 0.4 + sharpe_pct * 0.3 + pf_pct * 0.3
-    quality = _quality_label(stability_score)
-
-    return {
-        "symbol": symbol,
-        "status": "available",
-        "stabilityScore": round(stability_score, 2),
-        "positiveWindowsPct": round(positive_windows_pct, 2),
-        "summary": f"{quality}: {positive_windows}/{windows_tested} ventanas con retorno positivo.",
-        "segments": segments,
-    }
-
-
 def _build_portfolio_artifact(
     run_id: str,
     generated_at: str,
@@ -749,11 +637,6 @@ def main() -> None:
     parser.add_argument("--days", type=int, default=DAYS, help=f"Days of history (default: {DAYS})")
     parser.add_argument("--threshold", type=float, default=None, help="Global dip threshold override")
     parser.add_argument("--candle-cap", type=int, default=8760, help="Max candles per symbol for artifact")
-    parser.add_argument("--include-walkforward", action="store_true", help="Generate walkforward.latest.json")
-    parser.add_argument("--train-months", type=int, default=WF_TRAIN_MONTHS)
-    parser.add_argument("--test-months", type=int, default=WF_TEST_MONTHS)
-    parser.add_argument("--step-months", type=int, default=WF_STEP_MONTHS)
-    parser.add_argument("--min-trades", type=int, default=5, help="Min trades for PF consistency in walkforward")
     parser.add_argument(
         "--out-dir",
         default=str(Path(__file__).resolve().parents[1] / "exports" / "buy_the_dip"),
@@ -774,7 +657,6 @@ def main() -> None:
     print(f"  Days:        {args.days}")
     print(f"  Candle cap:  {args.candle_cap}")
     print(f"  Threshold:   {args.threshold if args.threshold is not None else 'per-symbol override'}")
-    print(f"  Walkforward: {'on' if args.include_walkforward else 'off'}")
     print(f"  Out dir:     {args.out_dir}")
     print(f"{'=' * 70}\n")
 
@@ -847,46 +729,6 @@ def main() -> None:
             )
     except Exception as exc:
         print(f"  portfolio error: {exc}")
-
-    if args.include_walkforward:
-        wf_results: list[dict[str, Any]] = []
-        for symbol in symbols:
-            try:
-                print(f"Walkforward {symbol}...")
-                wf_results.append(
-                    _build_walkforward_symbol_result(
-                        symbol=symbol,
-                        train_months=args.train_months,
-                        test_months=args.test_months,
-                        step_months=args.step_months,
-                        days=args.days,
-                        dip_threshold_override=args.threshold,
-                        min_trades_for_pf=args.min_trades,
-                    )
-                )
-            except Exception as exc:
-                print(f"  walkforward error on {symbol}: {exc}")
-                wf_results.append(
-                    {
-                        "symbol": symbol,
-                        "status": "not_available",
-                        "summary": f"Walkforward error: {exc}",
-                        "segments": [],
-                    }
-                )
-
-        wf_payload = _build_walkforward_artifact(
-            run_id=run_id,
-            generated_at=generated_at,
-            symbol_results=wf_results,
-            train_months=args.train_months,
-            test_months=args.test_months,
-            step_months=args.step_months,
-            days=args.days,
-        )
-        wf_path = out_dir / "walkforward.latest.json"
-        _write_json(wf_path, wf_payload)
-        print(f"Wrote {wf_path}")
 
     print("\nExport complete.")
 

@@ -7,7 +7,8 @@ por que entra cada señal.
 NO incluye backtest/equity/cartera (alcance intermedio, decidido 2026-11-12): el objetivo
 es ENTENDER cada criterio de señal, no re-mostrar el backtest.
 
-Salida: downtrend.latest.json (candles + historicalSignals + currentSignal + config).
+Salida: backtest.latest.json (candles + historicalSignals + currentSignal + config).
+Mismo nombre que buy_the_dip (simetria): cada estrategia en su carpeta /data/<estrategia>/.
 
 Uso:
     python export_frontend_data.py --out-dir <dir>
@@ -191,7 +192,7 @@ def main() -> None:
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / "downtrend.latest.json"
+    path = out_dir / "backtest.latest.json"
     with path.open("w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=True, indent=2)
     print(f"\nWrote {path}\nExport complete.")
