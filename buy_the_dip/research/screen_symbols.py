@@ -28,13 +28,12 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ccxt
 import numpy as np
 import pandas as pd
 
-from config import (
+from buy_the_dip.config import (
     DAYS,
     TIMEFRAME,
     DEFAULT_SYMBOLS,
@@ -53,10 +52,10 @@ from config import (
     FEE_PCT,
     SLIPPAGE_PCT,
 )
-from breakout_momentum.data_loader import fetch_ohlcv, fetch_funding_rates
-from strategy import add_dip_features, generate_signals
-from backtest import run_backtest
-from walk_forward import walk_forward_validation, analyze_results
+from shared.data_loader import fetch_ohlcv, fetch_funding_rates
+from buy_the_dip.strategy import add_dip_features, generate_signals
+from buy_the_dip.backtest import run_backtest
+from buy_the_dip.research.walk_forward import walk_forward_validation, analyze_results
 
 
 def top_usdt_symbols_by_volume(top_n: int, exclude: set[str]) -> list[str]:

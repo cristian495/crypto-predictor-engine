@@ -93,11 +93,6 @@ DIP_LOOKBACK_HOURS = 24
 # Using TIME-BASED exit to capture the natural bounce
 TAKE_PROFIT_PCT = 0.04        # 4% TP (captures ~36% of trades)
 STOP_LOSS_PCT = 0.20            # 20% SL (catastrophic only - should never hit)
-# STOP_LOSS_PCT = 0.16            # 20% SL (catastrophic only - should never hit)
-# STOP_LOSS_PCT = 0.13            # 20% SL (catastrophic only - should never hit)
-#   XRP/USDT         28.89%     1.59    68.7%     1.80      198
-# STOP_LOSS_PCT = 0.14            # 20% SL (catastrophic only - should never hit)
-#   XRP/USDT         29.85%     1.63    69.2%     1.85      198
 HOLD_TIMEOUT_HOURS = 24         # Exit after 24h regardless (optimal timing)
 
 # ── Position Sizing ─────────────────────────────────────────

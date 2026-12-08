@@ -32,11 +32,10 @@ from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from config import FEE_PCT, SLIPPAGE_PCT
-from breakout_momentum.data_loader import fetch_ohlcv
-from backtest import _finalize_trade, liquidation_price_long
+from buy_the_dip.config import FEE_PCT, SLIPPAGE_PCT
+from shared.data_loader import fetch_ohlcv
+from buy_the_dip.backtest import _finalize_trade, liquidation_price_long
 
 TIMEFRAME = "1h"
 # Buffer de velas extra tras el timeout para asegurar que la ventana esta disponible.

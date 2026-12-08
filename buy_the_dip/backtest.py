@@ -8,10 +8,8 @@ Simple and transparent - easy to validate.
 
 import numpy as np
 import pandas as pd
-import sys
-sys.path.insert(0, "..")
 
-from config import (
+from buy_the_dip.config import (
     STOP_LOSS_PCT,
     TAKE_PROFIT_PCT,
     HOLD_TIMEOUT_HOURS,
@@ -28,7 +26,7 @@ from config import (
     LEVERAGE,
     MAINTENANCE_MARGIN_RATE,
 )
-from strategy import generate_signals, add_dip_features, compute_exit_levels
+from buy_the_dip.strategy import generate_signals, add_dip_features, compute_exit_levels
 
 
 def liquidation_price_long(entry_price: float, leverage: float,

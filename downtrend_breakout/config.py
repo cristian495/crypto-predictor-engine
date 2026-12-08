@@ -57,7 +57,10 @@ ATR_PERCENTILE_WINDOW = 90 * 24  # 90 days in 1h bars
 DONCHIAN_WINDOW = 48
 COOLDOWN_BARS = 8
 ADX_MIN = 20.0
-ATR_PERCENTILE_MAX = 90.0
+# Percentil máximo de volatilidad (ATR) para operar. No shortear en el caos extremo
+# (p.ej. un crash tipo flash): el rebote violento liquida. 95 (antes 90) validado por
+# walk-forward: mejora/mantiene estabilidad en los 6 símbolos y está en meseta (95≈96).
+ATR_PERCENTILE_MAX = 95.0
 RELATIVE_VOLUME_MIN = 1.0
 MIN_SIGNAL_PROBABILITY = 0.60
 

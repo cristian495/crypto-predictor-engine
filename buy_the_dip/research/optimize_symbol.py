@@ -28,12 +28,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, "..")
 
-from breakout_momentum.data_loader import fetch_ohlcv
-from strategy import add_dip_features, generate_signals
-from backtest import run_backtest
-from config import INITIAL_CAPITAL, FEE_PCT, TIMEFRAME
+from shared.data_loader import fetch_ohlcv
+from buy_the_dip.strategy import add_dip_features, generate_signals
+from buy_the_dip.backtest import run_backtest
+from buy_the_dip.config import INITIAL_CAPITAL, FEE_PCT, TIMEFRAME
 
 CACHE_DIR = Path(__file__).parent / "opt_cache"
 

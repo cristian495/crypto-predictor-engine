@@ -32,16 +32,17 @@ import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from config import TIMEFRAME, DEFAULT_SYMBOLS, MODE_DEFAULT
-from main import _resolve_symbol_params, _evaluate_downtrend_conditions
-from breakout_momentum.data_loader import fetch_ohlcv
-from strategy import add_features, generate_signals
-from backtest import compute_exit_levels
+from downtrend_breakout.config import TIMEFRAME, DEFAULT_SYMBOLS, MODE_DEFAULT
+from downtrend_breakout.main import _resolve_symbol_params, _evaluate_downtrend_conditions
+from shared.data_loader import fetch_ohlcv
+from downtrend_breakout.strategy import add_features, generate_signals
+from downtrend_breakout.backtest import compute_exit_levels
 
-# Downtrend necesita historia para EMA200 + features; margen amplio.
-LOOKBACK_DAYS = 90
+# Downtrend necesita MÁS historia que la ventana del ranking de volatilidad
+# (ATR_PERCENTILE_WINDOW = 90d). Con 90d justos, atr_pct_rank_90d salía NaN y
+# bloqueaba TODAS las señales. 150d da margen para EMA200 + ranking + ADX/Donchian.
+LOOKBACK_DAYS = 150
 
 
 def _fetch_btc(days: int):

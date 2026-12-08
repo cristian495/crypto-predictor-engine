@@ -8,15 +8,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
-from pathlib import Path
 
-sys.path.insert(0, "..")
 
 import pandas as pd
 
-from breakout_momentum.data_loader import fetch_ohlcv
-from config import (
+from shared.data_loader import fetch_ohlcv
+from downtrend_breakout.config import (
     DAYS,
     DEFAULT_SYMBOLS,
     MATRIX_ADX_MIN_GRID,
@@ -33,7 +30,7 @@ from config import (
     WF_TRAIN_MONTHS,
     get_symbol_params,
 )
-from walk_forward import analyze_results, walk_forward_validation
+from downtrend_breakout.walk_forward import analyze_results, walk_forward_validation
 
 
 def _safe_symbol(symbol: str) -> str:

@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from config import (
+from downtrend_breakout.config import (
     ADX_PERIOD,
     ATR_PERCENTILE_WINDOW,
     ATR_PERIOD,
@@ -62,11 +62,17 @@ def _compute_atr_adx(df: pd.DataFrame, atr_period: int = ATR_PERIOD, adx_period:
 
 
 def _rolling_percentile_rank(series: pd.Series, window: int) -> pd.Series:
-    """Rolling percentile rank of the latest value in each window (0-100)."""
+    """Rolling percentile rank of the latest value in each window (0-100).
+
+    min_periods = window // 2 para que degrade con gracia: con media ventana
+    ya da un ranking razonable en vez de NaN. Antes exigia la ventana completa
+    (min_periods=window), lo que dejaba la feature en NaN durante toda la
+    ventana del scan en vivo y bloqueaba TODAS las señales silenciosamente.
+    """
     if window <= 1:
         return pd.Series(50.0, index=series.index)
 
-    return series.rolling(window, min_periods=window).apply(
+    return series.rolling(window, min_periods=window // 2).apply(
         lambda arr: float((arr <= arr[-1]).mean() * 100.0),
         raw=True,
     )

@@ -5,16 +5,14 @@ Walk-forward validation for downtrend_breakout v1.
 from __future__ import annotations
 
 import argparse
-import sys
 
-sys.path.insert(0, "..")
 
 import numpy as np
 import pandas as pd
 
-from breakout_momentum.data_loader import fetch_ohlcv
-from backtest import run_backtest
-from config import (
+from shared.data_loader import fetch_ohlcv
+from downtrend_breakout.backtest import run_backtest
+from downtrend_breakout.config import (
     DAYS,
     DEFAULT_SYMBOLS,
     MODE_DEFAULT,
@@ -31,7 +29,7 @@ from config import (
     WF_TRAIN_MONTHS,
     get_symbol_params,
 )
-from strategy import add_features, generate_signals
+from downtrend_breakout.strategy import add_features, generate_signals
 
 
 def walk_forward_validation(

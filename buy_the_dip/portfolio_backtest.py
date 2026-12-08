@@ -19,7 +19,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from config import (
+from buy_the_dip.config import (
     INITIAL_CAPITAL,
     POSITION_PCT,
     MAX_POSITIONS,
@@ -31,8 +31,8 @@ from config import (
     TAKE_PROFIT_PCT,
     HOLD_TIMEOUT_HOURS,
 )
-from strategy import compute_exit_levels
-from backtest import _finalize_trade, liquidation_price_long
+from buy_the_dip.strategy import compute_exit_levels
+from buy_the_dip.backtest import _finalize_trade, liquidation_price_long
 
 
 def run_portfolio_backtest(

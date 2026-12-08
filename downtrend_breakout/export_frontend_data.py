@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,12 +27,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from config import TIMEFRAME, DAYS, DEFAULT_SYMBOLS, MODE_DEFAULT
-from main import _resolve_symbol_params, _evaluate_downtrend_conditions
-from breakout_momentum.data_loader import fetch_ohlcv
-from strategy import add_features, generate_signals
+from downtrend_breakout.config import TIMEFRAME, DAYS, DEFAULT_SYMBOLS, MODE_DEFAULT
+from downtrend_breakout.main import _resolve_symbol_params, _evaluate_downtrend_conditions
+from shared.data_loader import fetch_ohlcv
+from downtrend_breakout.strategy import add_features, generate_signals
 
 SCHEMA_VERSION = "downtrend_breakout.frontend.v1"
 STRATEGY_NAME = "downtrend_breakout"

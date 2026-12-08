@@ -25,14 +25,13 @@ from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, "..")
 
-from optimize_symbol import (
+from buy_the_dip.research.optimize_symbol import (
     load_features, split_is_oos, evaluate, CACHE_DIR, PARAM_KEYS,
 )
-from strategy import generate_signals
-from backtest import run_backtest
-from config import INITIAL_CAPITAL, FEE_PCT, TIMEFRAME
+from buy_the_dip.strategy import generate_signals
+from buy_the_dip.backtest import run_backtest
+from buy_the_dip.config import INITIAL_CAPITAL, FEE_PCT, TIMEFRAME
 
 _DF = None
 _DF_IS = None

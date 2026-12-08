@@ -30,15 +30,13 @@ import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from config import TIMEFRAME, DEFAULT_SYMBOLS, get_symbol_signal_params
-from breakout_momentum.data_loader import fetch_ohlcv
-from strategy import (
+from buy_the_dip.config import TIMEFRAME, DEFAULT_SYMBOLS, get_symbol_signal_params
+from shared.data_loader import fetch_ohlcv
+from buy_the_dip.strategy import (
     add_dip_features, generate_signals, compute_exit_levels,
-    load_regime_if_enabled, apply_regime_filter,
+    load_regime_if_enabled, apply_regime_filter, evaluate_buy_filters,
 )
-from main import _evaluate_buy_filters
 
 # Suficientes velas para calcular features (rolling 24h + RSI 14 + vol 20) con margen.
 LOOKBACK_DAYS = 10
@@ -69,7 +67,7 @@ def _detect_signal(symbol: str, regime=None) -> dict | None:
 
     last = df.iloc[-1]
     is_long = last.get("signal", "NO TRADE") == "LONG"
-    checks, blocking = _evaluate_buy_filters(last, signal_params)
+    checks, blocking = evaluate_buy_filters(last, signal_params)
 
     close = float(last.get("close", 0.0))
     tp_pct = float(signal_params["take_profit_pct"])

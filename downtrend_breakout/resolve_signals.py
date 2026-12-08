@@ -20,16 +20,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from config import FEE_PCT, SLIPPAGE_PCT, TRAIL_ACTIVATION_R, TRAIL_ATR_MULT
-from breakout_momentum.data_loader import fetch_ohlcv
+from downtrend_breakout.config import FEE_PCT, SLIPPAGE_PCT, TRAIL_ACTIVATION_R, TRAIL_ATR_MULT
+from shared.data_loader import fetch_ohlcv
 
 TIMEFRAME = "1h"
 

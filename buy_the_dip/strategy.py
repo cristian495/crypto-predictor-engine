@@ -15,7 +15,7 @@ Edge Validation:
 
 import pandas as pd
 import numpy as np
-from config import (
+from buy_the_dip.config import (
     DIP_THRESHOLD_PCT,
     DIP_THRESHOLD_STRONG,
     USE_STRONG_THRESHOLD,
@@ -196,7 +196,7 @@ def load_regime_if_enabled(fetch_ohlcv_fn, days: int) -> pd.Series:
     Helper para que scan/export/live la obtengan con una sola linea y datos suficientes
     (necesita margen para la SMA: dias + SMA*timeframe).
     """
-    from config import (
+    from buy_the_dip.config import (
         USE_REGIME_FILTER, REGIME_SYMBOL, REGIME_SMA, REGIME_TIMEFRAME,
     )
     if not USE_REGIME_FILTER:
@@ -266,3 +266,76 @@ def print_signal_status(df: pd.DataFrame, symbol: str = ""):
         threshold = DIP_THRESHOLD_STRONG if USE_STRONG_THRESHOLD else DIP_THRESHOLD_PCT
         threshold_pct = threshold * 100
         print(f"{prefix}NO SIGNAL  24h={past_ret:+.1f}% (need <{threshold_pct:.0f}%)")
+
+
+def evaluate_buy_filters(
+    last: pd.Series, signal_params: dict
+) -> tuple[list[tuple[str, bool, str]], str]:
+    """Evaluate current-bar entry filters and return condition lines + blocking reason."""
+    threshold = float(signal_params["dip_threshold"])
+    use_vol = bool(signal_params["use_volume_filter"])
+    use_rsi = bool(signal_params["use_rsi_filter"])
+    min_volume_mult = float(signal_params["min_volume_mult"])
+    rsi_min = float(signal_params["rsi_min"])
+    rsi_max = float(signal_params["rsi_max"])
+
+    past_ret = last.get("past_return", float("nan"))
+    rel_vol = last.get("relative_volume", float("nan"))
+    rsi = last.get("rsi_14", float("nan"))
+
+    checks: list[tuple[str, bool, str]] = []
+
+    dip_ok = pd.notna(past_ret) and float(past_ret) < threshold
+    checks.append(
+        (
+            "dip_threshold",
+            bool(dip_ok),
+            (
+                f"past_return={float(past_ret)*100:+.2f}% "
+                f"< th={threshold*100:.2f}%"
+                if pd.notna(past_ret)
+                else "past_return=NaN"
+            ),
+        )
+    )
+
+    if use_vol:
+        vol_ok = pd.notna(rel_vol) and float(rel_vol) >= min_volume_mult
+        checks.append(
+            (
+                "volume_filter",
+                bool(vol_ok),
+                (
+                    f"relative_volume={float(rel_vol):.2f} "
+                    f">= min={min_volume_mult:.2f}"
+                    if pd.notna(rel_vol)
+                    else "relative_volume=NaN"
+                ),
+            )
+        )
+    else:
+        checks.append(("volume_filter", True, "disabled"))
+
+    if use_rsi:
+        rsi_ok = pd.notna(rsi) and (rsi_min <= float(rsi) <= rsi_max)
+        checks.append(
+            (
+                "rsi_filter",
+                bool(rsi_ok),
+                (
+                    f"rsi_14={float(rsi):.2f} in [{rsi_min}, {rsi_max}]"
+                    if pd.notna(rsi)
+                    else "rsi_14=NaN"
+                ),
+            )
+        )
+    else:
+        checks.append(("rsi_filter", True, "disabled"))
+
+    blocking = "none"
+    for name, ok, detail in checks:
+        if not ok:
+            blocking = f"{name} ({detail})"
+            break
+
+    return checks, blocking

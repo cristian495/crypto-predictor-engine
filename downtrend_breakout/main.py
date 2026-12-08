@@ -6,18 +6,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, "..")
 
 import numpy as np
 import pandas as pd
 
-from breakout_momentum.data_loader import fetch_ohlcv
-from backtest import compute_exit_levels, run_backtest
-from config import (
+from shared.data_loader import fetch_ohlcv
+from downtrend_breakout.backtest import compute_exit_levels, run_backtest
+from downtrend_breakout.config import (
     BTC_RET24_MAX,
     DAYS,
     DEFAULT_SYMBOLS,
@@ -38,14 +36,14 @@ from config import (
     WF_TRAIN_MONTHS,
     get_symbol_params,
 )
-from matrix_test import run_matrix_search
-from strategy import (
+from downtrend_breakout.matrix_test import run_matrix_search
+from downtrend_breakout.strategy import (
     _sell_rip_confidence,
     _signal_confidence,
     add_features,
     generate_signals,
 )
-from walk_forward import run_multi_symbol
+from downtrend_breakout.walk_forward import run_multi_symbol
 
 STRATEGY_NAME = Path(__file__).resolve().parent.name
 

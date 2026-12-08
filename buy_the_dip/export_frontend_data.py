@@ -3,32 +3,25 @@ export_frontend_data.py
 Generate frontend-ready JSON artifacts for buy_the_dip strategy.
 
 Outputs (latest fixed files):
-- signals.latest.json
 - backtest.latest.json
-- walkforward.latest.json (optional)
+- portfolio.latest.json
 """
 
 from __future__ import annotations
 
 import argparse
-import json
-import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
-# Ensure sibling strategy modules and project packages can be imported
-# regardless of the current working directory.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from breakout_momentum.data_loader import fetch_ohlcv, fetch_funding_rates
-from backtest import run_backtest, liquidation_price_long
-from portfolio_backtest import run_portfolio_backtest
-from config import (
+from shared.data_loader import fetch_ohlcv, fetch_funding_rates
+from shared.json_export import to_iso, safe_float, safe_optional_float, write_json
+from buy_the_dip.backtest import run_backtest, liquidation_price_long
+from buy_the_dip.portfolio_backtest import run_portfolio_backtest
+from buy_the_dip.config import (
     DAYS,
     DEFAULT_SYMBOLS,
     DIP_LOOKBACK_HOURS,
@@ -65,69 +58,14 @@ from config import (
     WF_TRAIN_MONTHS,
     get_symbol_signal_params,
 )
-from main import _evaluate_buy_filters
-from strategy import (
+from buy_the_dip.strategy import (
     add_dip_features, compute_exit_levels, generate_signals,
-    load_regime_if_enabled, apply_regime_filter,
+    load_regime_if_enabled, apply_regime_filter, evaluate_buy_filters,
 )
 
 SCHEMA_VERSION = "buy_the_dip.frontend.v2"
 STRATEGY_NAME = "buy_the_dip"
 SOURCE_NAME = "python"
-
-
-def _to_iso(value: Any) -> str:
-    if value is None:
-        return ""
-
-    if isinstance(value, pd.Timestamp):
-        return value.tz_convert("UTC").isoformat() if value.tzinfo else value.tz_localize("UTC").isoformat()
-
-    if isinstance(value, np.datetime64):
-        ts = pd.to_datetime(value, utc=True)
-        return ts.isoformat()
-
-    if isinstance(value, datetime):
-        return value.astimezone(timezone.utc).isoformat()
-
-    if isinstance(value, str):
-        parsed = pd.to_datetime(value, utc=True, errors="coerce")
-        if pd.notna(parsed):
-            return parsed.isoformat()
-        return value
-
-    if isinstance(value, (int, float)):
-        try:
-            # Heuristic: milliseconds if too large for seconds.
-            if abs(value) > 9_999_999_999:
-                return datetime.fromtimestamp(value / 1000, tz=timezone.utc).isoformat()
-            return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
-        except Exception:
-            return ""
-
-    return str(value)
-
-
-def _safe_float(value: Any, default: float = 0.0) -> float:
-    try:
-        if value is None:
-            return default
-        if isinstance(value, float) and np.isnan(value):
-            return default
-        return float(value)
-    except Exception:
-        return default
-
-
-def _safe_optional_float(value: Any) -> float | None:
-    try:
-        if value is None:
-            return None
-        if isinstance(value, float) and np.isnan(value):
-            return None
-        return float(value)
-    except Exception:
-        return None
 
 
 def _build_config_snapshot() -> dict[str, Any]:
@@ -191,12 +129,12 @@ def _build_futures_reality(
 
     return {
         "leverage": lev,
-        "netReturnPct": _safe_float(metrics.get("total_return")) * 100,
-        "grossReturnSumPct": _safe_float(metrics.get("gross_return")) * 100,
-        "netReturnSumPct": _safe_float(metrics.get("net_return_sum")) * 100,
-        "fundingPaidPct": _safe_float(metrics.get("funding_paid_pct")) * 100,
-        "slippageFeesPct": _safe_float(metrics.get("slippage_paid_pct")) * 100,
-        "nLiquidations": int(_safe_float(metrics.get("n_liquidations"))),
+        "netReturnPct": safe_float(metrics.get("total_return")) * 100,
+        "grossReturnSumPct": safe_float(metrics.get("gross_return")) * 100,
+        "netReturnSumPct": safe_float(metrics.get("net_return_sum")) * 100,
+        "fundingPaidPct": safe_float(metrics.get("funding_paid_pct")) * 100,
+        "slippageFeesPct": safe_float(metrics.get("slippage_paid_pct")) * 100,
+        "nLiquidations": int(safe_float(metrics.get("n_liquidations"))),
         "liquidationPrice": liq_price,
         "stopLossPrice": sl_price,
         "slBelowLiquidation": bool(sl_below_liquidation),
@@ -210,18 +148,18 @@ def _build_historical_signals(df: pd.DataFrame, dip_threshold: float) -> list[di
     for _, row in df.iterrows():
         signal = row.get("signal", "NO TRADE")
         mapped_signal = "LONG" if signal == "LONG" else "NO_SIGNAL"
-        past_ret = _safe_float(row.get("past_return"), default=0.0)
+        past_ret = safe_float(row.get("past_return"), default=0.0)
 
         history.append(
             {
-                "timestamp": _to_iso(row.get("timestamp")),
+                "timestamp": to_iso(row.get("timestamp")),
                 "signal": mapped_signal,
-                "close": _safe_float(row.get("close")),
+                "close": safe_float(row.get("close")),
                 "past_return": past_ret,
                 "dip_threshold": dip_threshold,
-                "dip_size": _safe_optional_float(row.get("dip_size")),
-                "rsi_14": _safe_optional_float(row.get("rsi_14")),
-                "relative_volume": _safe_optional_float(row.get("relative_volume")),
+                "dip_size": safe_optional_float(row.get("dip_size")),
+                "rsi_14": safe_optional_float(row.get("rsi_14")),
+                "relative_volume": safe_optional_float(row.get("relative_volume")),
                 "reason": "dip_threshold passed" if mapped_signal == "LONG" else "conditions not met",
             }
         )
@@ -230,21 +168,21 @@ def _build_historical_signals(df: pd.DataFrame, dip_threshold: float) -> list[di
 
 
 def _build_current_signal(last: pd.Series, signal_params: dict[str, Any]) -> dict[str, Any]:
-    checks, blocking = _evaluate_buy_filters(last, signal_params)
+    checks, blocking = evaluate_buy_filters(last, signal_params)
     is_long = last.get("signal", "NO TRADE") == "LONG"
 
-    close = _safe_float(last.get("close"))
-    past_return_pct = _safe_float(last.get("past_return")) * 100
-    dip_threshold_pct = _safe_float(signal_params.get("dip_threshold")) * 100
+    close = safe_float(last.get("close"))
+    past_return_pct = safe_float(last.get("past_return")) * 100
+    dip_threshold_pct = safe_float(signal_params.get("dip_threshold")) * 100
 
     entry_price = close if is_long else None
     take_profit = None
     stop_loss = None
 
     if is_long:
-        levels = compute_exit_levels(close, _safe_float(signal_params.get("take_profit_pct")), _safe_float(signal_params.get("stop_loss_pct"), STOP_LOSS_PCT))
-        take_profit = _safe_float(levels.get("take_profit"))
-        stop_loss = _safe_float(levels.get("stop_loss"))
+        levels = compute_exit_levels(close, safe_float(signal_params.get("take_profit_pct")), safe_float(signal_params.get("stop_loss_pct"), STOP_LOSS_PCT))
+        take_profit = safe_float(levels.get("take_profit"))
+        stop_loss = safe_float(levels.get("stop_loss"))
 
     if is_long:
         summary = "BUY THE DIP candidate detected on last bar"
@@ -254,12 +192,12 @@ def _build_current_signal(last: pd.Series, signal_params: dict[str, Any]) -> dic
 
     return {
         "signal": "LONG" if is_long else "NO_SIGNAL",
-        "timestamp": _to_iso(last.get("timestamp")),
+        "timestamp": to_iso(last.get("timestamp")),
         "close": close,
         "past_return": past_return_pct,
         "dip_threshold": dip_threshold_pct,
-        "rsi_14": _safe_optional_float(last.get("rsi_14")),
-        "relative_volume": _safe_optional_float(last.get("relative_volume")),
+        "rsi_14": safe_optional_float(last.get("rsi_14")),
+        "relative_volume": safe_optional_float(last.get("relative_volume")),
         "summary_text": summary,
         "blocked_by": None if is_long else (blocking if blocking != "none" else "conditions"),
         "entry_price": entry_price,
@@ -277,7 +215,7 @@ def _build_current_signal(last: pd.Series, signal_params: dict[str, Any]) -> dic
 
 
 def _build_trade_entry_signal(entry_row: pd.Series | None, signal_params: dict[str, Any]) -> dict[str, Any]:
-    dip_threshold_pct = _safe_float(signal_params.get("dip_threshold")) * 100
+    dip_threshold_pct = safe_float(signal_params.get("dip_threshold")) * 100
 
     if entry_row is None:
         return {
@@ -291,7 +229,7 @@ def _build_trade_entry_signal(entry_row: pd.Series | None, signal_params: dict[s
             "conditions": [],
         }
 
-    checks, blocking = _evaluate_buy_filters(entry_row, signal_params)
+    checks, blocking = evaluate_buy_filters(entry_row, signal_params)
     blocked_by = None if blocking == "none" else blocking
 
     return {
@@ -301,11 +239,11 @@ def _build_trade_entry_signal(entry_row: pd.Series | None, signal_params: dict[s
             else f"Entry warning: {blocking}"
         ),
         "blocked_by": blocked_by,
-        "past_return": _safe_float(entry_row.get("past_return")) * 100,
+        "past_return": safe_float(entry_row.get("past_return")) * 100,
         "dip_threshold": dip_threshold_pct,
-        "rsi_14": _safe_optional_float(entry_row.get("rsi_14")),
-        "relative_volume": _safe_optional_float(entry_row.get("relative_volume")),
-        "dip_size": _safe_optional_float(entry_row.get("dip_size")),
+        "rsi_14": safe_optional_float(entry_row.get("rsi_14")),
+        "relative_volume": safe_optional_float(entry_row.get("relative_volume")),
+        "dip_size": safe_optional_float(entry_row.get("dip_size")),
         "conditions": [
             {
                 "name": name,
@@ -335,14 +273,11 @@ def _build_backtest_artifact(
     }
 
 
-def _process_symbol(
-    symbol: str,
-    timeframe: str,
-    days: int,
-    candle_cap: int,
-    dip_threshold_override: float | None,
-    regime=None,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def _load_symbol_data(symbol: str, timeframe: str, days: int,
+                      dip_threshold_override: float | None, regime):
+    """Descarga velas, calcula features, genera señales, aplica régimen y carga funding.
+
+    Devuelve (df_con_señales, signal_params, funding_series, leverage)."""
     signal_params = get_symbol_signal_params(symbol, dip_threshold_override=dip_threshold_override)
 
     df = fetch_ohlcv(symbol, timeframe=timeframe, days=days)
@@ -370,7 +305,69 @@ def _process_symbol(
         except Exception as exc:
             print(f"  funding unavailable for {symbol}: {exc}")
 
-    leverage = _safe_float(signal_params.get("leverage"), default=LEVERAGE) or LEVERAGE
+    leverage = safe_float(signal_params.get("leverage"), default=LEVERAGE) or LEVERAGE
+    return df, signal_params, funding_series, leverage
+
+
+def _build_trades(backtest: dict, df: pd.DataFrame, signal_params: dict) -> list[dict[str, Any]]:
+    """Serializa los trades del backtest, enlazando cada entrada con su fila de origen."""
+    trades_df = backtest.get("trades")
+    if not (isinstance(trades_df, pd.DataFrame) and not trades_df.empty):
+        return []
+
+    row_by_timestamp = {to_iso(row.get("timestamp")): row for _, row in df.iterrows()}
+    trades = []
+    for _, row in trades_df.iterrows():
+        entry_time_iso = to_iso(row.get("entry_time"))
+        entry_row = row_by_timestamp.get(entry_time_iso)
+        trades.append(
+            {
+                "entry_time": entry_time_iso,
+                "exit_time": to_iso(row.get("exit_time")),
+                "entry_price": safe_float(row.get("entry_price")),
+                "exit_price": safe_float(row.get("exit_price")),
+                "pnl_pct": safe_float(row.get("pnl_pct")),
+                "pnl_after_fees": safe_float(row.get("pnl_after_fees")),
+                "exit_reason": row.get("exit_reason") or "timeout",
+                "duration_bars": int(safe_float(row.get("duration_bars"), default=0)),
+                "dip_size": safe_optional_float(row.get("dip_size")),
+                "max_rebound_pct": safe_optional_float(row.get("max_rebound_pct")),
+                "entry_signal": _build_trade_entry_signal(entry_row, signal_params),
+            }
+        )
+    return trades
+
+
+def _build_equity_curve(backtest: dict) -> list[dict[str, Any]]:
+    """Serializa la curva de equity (valor + timestamp) del backtest."""
+    values = backtest.get("equity_curve")
+    timestamps = backtest.get("equity_timestamps")
+    if values is None or timestamps is None:
+        return []
+
+    curve = []
+    for idx, equity in enumerate(values):
+        if idx < len(timestamps):
+            ts_value = to_iso(timestamps[idx])
+        elif len(timestamps) > 0:
+            ts_value = to_iso(timestamps[-1])
+        else:
+            ts_value = ""
+        curve.append({"timestamp": ts_value, "equity": safe_float(equity)})
+    return curve
+
+
+def _process_symbol(
+    symbol: str,
+    timeframe: str,
+    days: int,
+    candle_cap: int,
+    dip_threshold_override: float | None,
+    regime=None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    df, signal_params, funding_series, leverage = _load_symbol_data(
+        symbol, timeframe, days, dip_threshold_override, regime
+    )
 
     backtest = run_backtest(
         df,
@@ -390,103 +387,53 @@ def _process_symbol(
 
     last = df.iloc[-1]
     current_signal = _build_current_signal(last, signal_params)
-
-    signals_item = {
-        "symbol": symbol,
-        **current_signal,
-    }
+    signals_item = {"symbol": symbol, **current_signal}
 
     capped_df = df.tail(max(20, int(candle_cap))).copy()
-    row_by_timestamp = {
-        _to_iso(row.get("timestamp")): row
-        for _, row in df.iterrows()
-    }
-
-    trades_df = backtest.get("trades")
-    if isinstance(trades_df, pd.DataFrame) and not trades_df.empty:
-        trades = []
-        for _, row in trades_df.iterrows():
-            entry_time_iso = _to_iso(row.get("entry_time"))
-            entry_row = row_by_timestamp.get(entry_time_iso)
-
-            trades.append(
-                {
-                    "entry_time": entry_time_iso,
-                    "exit_time": _to_iso(row.get("exit_time")),
-                    "entry_price": _safe_float(row.get("entry_price")),
-                    "exit_price": _safe_float(row.get("exit_price")),
-                    "pnl_pct": _safe_float(row.get("pnl_pct")),
-                    "pnl_after_fees": _safe_float(row.get("pnl_after_fees")),
-                    "exit_reason": row.get("exit_reason") or "timeout",
-                    "duration_bars": int(_safe_float(row.get("duration_bars"), default=0)),
-                    "dip_size": _safe_optional_float(row.get("dip_size")),
-                    "max_rebound_pct": _safe_optional_float(row.get("max_rebound_pct")),
-                    "entry_signal": _build_trade_entry_signal(entry_row, signal_params),
-                }
-            )
-    else:
-        trades = []
-
-    equity_curve_values = backtest.get("equity_curve")
-    equity_timestamps = backtest.get("equity_timestamps")
-    equity_curve = []
-
-    if equity_curve_values is not None and equity_timestamps is not None:
-        for idx, equity in enumerate(equity_curve_values):
-            ts_value = ""
-            if idx < len(equity_timestamps):
-                ts_value = _to_iso(equity_timestamps[idx])
-            elif len(equity_timestamps) > 0:
-                ts_value = _to_iso(equity_timestamps[-1])
-
-            equity_curve.append(
-                {
-                    "timestamp": ts_value,
-                    "equity": _safe_float(equity),
-                }
-            )
+    trades = _build_trades(backtest, df, signal_params)
+    equity_curve = _build_equity_curve(backtest)
 
     symbol_backtest = {
         "symbol": symbol,
         "signalParams": {
-            "dip_threshold": _safe_float(signal_params["dip_threshold"]),
+            "dip_threshold": safe_float(signal_params["dip_threshold"]),
             "use_volume_filter": bool(signal_params["use_volume_filter"]),
             "use_rsi_filter": bool(signal_params["use_rsi_filter"]),
-            "hold_timeout_hours": int(_safe_float(signal_params["hold_timeout_hours"])),
-            "max_positions": int(_safe_float(signal_params["max_positions"])),
-            "take_profit_pct": _safe_float(signal_params["take_profit_pct"]),
-            "stop_loss_pct": _safe_float(signal_params["stop_loss_pct"]),
-            "min_volume_mult": _safe_float(signal_params["min_volume_mult"]),
-            "rsi_min": _safe_float(signal_params["rsi_min"]),
-            "rsi_max": _safe_float(signal_params["rsi_max"]),
+            "hold_timeout_hours": int(safe_float(signal_params["hold_timeout_hours"])),
+            "max_positions": int(safe_float(signal_params["max_positions"])),
+            "take_profit_pct": safe_float(signal_params["take_profit_pct"]),
+            "stop_loss_pct": safe_float(signal_params["stop_loss_pct"]),
+            "min_volume_mult": safe_float(signal_params["min_volume_mult"]),
+            "rsi_min": safe_float(signal_params["rsi_min"]),
+            "rsi_max": safe_float(signal_params["rsi_max"]),
             "one_entry_per_dip_event": bool(signal_params["one_entry_per_dip_event"]),
-            "dip_event_reset_pct": _safe_float(signal_params["dip_event_reset_pct"]),
-            "fail_fast_bars": int(_safe_float(signal_params["fail_fast_bars"])) if signal_params["fail_fast_bars"] is not None else None,
-            "fail_fast_min_rebound_pct": _safe_float(signal_params["fail_fast_min_rebound_pct"]),
-            "leverage": _safe_float(leverage, default=LEVERAGE),
+            "dip_event_reset_pct": safe_float(signal_params["dip_event_reset_pct"]),
+            "fail_fast_bars": int(safe_float(signal_params["fail_fast_bars"])) if signal_params["fail_fast_bars"] is not None else None,
+            "fail_fast_min_rebound_pct": safe_float(signal_params["fail_fast_min_rebound_pct"]),
+            "leverage": safe_float(leverage, default=LEVERAGE),
         },
         "metrics": backtest.get("metrics", {}),
         "futuresReality": _build_futures_reality(
             backtest.get("metrics", {}),
-            last_close=_safe_float(last.get("close")),
-            stop_loss_pct=_safe_float(signal_params["stop_loss_pct"]),
-            leverage=_safe_float(leverage, default=LEVERAGE),
+            last_close=safe_float(last.get("close")),
+            stop_loss_pct=safe_float(signal_params["stop_loss_pct"]),
+            leverage=safe_float(leverage, default=LEVERAGE),
             sl_below_liquidation=bool(backtest.get("sl_below_liquidation", False)),
         ),
         "candles": [
             {
-                "timestamp": _to_iso(row.get("timestamp")),
-                "open": _safe_float(row.get("open")),
-                "high": _safe_float(row.get("high")),
-                "low": _safe_float(row.get("low")),
-                "close": _safe_float(row.get("close")),
-                "volume": _safe_optional_float(row.get("volume")),
+                "timestamp": to_iso(row.get("timestamp")),
+                "open": safe_float(row.get("open")),
+                "high": safe_float(row.get("high")),
+                "low": safe_float(row.get("low")),
+                "close": safe_float(row.get("close")),
+                "volume": safe_optional_float(row.get("volume")),
             }
             for _, row in capped_df.iterrows()
         ],
         "historicalSignals": _build_historical_signals(
             capped_df,
-            dip_threshold=_safe_float(signal_params["dip_threshold"]),
+            dip_threshold=safe_float(signal_params["dip_threshold"]),
         ),
         "equityCurve": equity_curve,
         "trades": trades,
@@ -550,11 +497,11 @@ def _build_portfolio_artifact(
     n = len(eq)
     stride = max(1, n // max(1, equity_cap))
     equity_curve = [
-        {"timestamp": _to_iso(eq_ts[i]), "equity": _safe_float(eq[i])}
+        {"timestamp": to_iso(eq_ts[i]), "equity": safe_float(eq[i])}
         for i in range(0, n, stride)
     ]
     if n and (n - 1) % stride != 0:
-        equity_curve.append({"timestamp": _to_iso(eq_ts[-1]), "equity": _safe_float(eq[-1])})
+        equity_curve.append({"timestamp": to_iso(eq_ts[-1]), "equity": safe_float(eq[-1])})
 
     m = result["metrics"]
 
@@ -574,7 +521,7 @@ def _build_portfolio_artifact(
             leverage=c["signal_params"].get("leverage"),
             funding_series=c.get("funding_series"),
         )
-        sum_isolated += _safe_float(bt["metrics"].get("total_return")) * 100
+        sum_isolated += safe_float(bt["metrics"].get("total_return")) * 100
 
     return {
         "schemaVersion": SCHEMA_VERSION,
@@ -590,29 +537,23 @@ def _build_portfolio_artifact(
             "symbols": list(symbol_frames.keys()),
         },
         "metrics": {
-            "totalReturnPct": _safe_float(m.get("total_return")) * 100,
-            "sharpe": _safe_float(m.get("sharpe")),
-            "maxDrawdownPct": _safe_float(m.get("max_drawdown")) * 100,
-            "winRatePct": _safe_float(m.get("win_rate")) * 100,
-            "profitFactor": _safe_float(m.get("profit_factor")),
-            "totalTrades": int(_safe_float(m.get("total_trades"))),
-            "finalCapital": _safe_float(m.get("final_capital")),
-            "nLiquidations": int(_safe_float(m.get("n_liquidations"))),
-            "missedSignals": int(_safe_float(m.get("missed_signals"))),
+            "totalReturnPct": safe_float(m.get("total_return")) * 100,
+            "sharpe": safe_float(m.get("sharpe")),
+            "maxDrawdownPct": safe_float(m.get("max_drawdown")) * 100,
+            "winRatePct": safe_float(m.get("win_rate")) * 100,
+            "profitFactor": safe_float(m.get("profit_factor")),
+            "totalTrades": int(safe_float(m.get("total_trades"))),
+            "finalCapital": safe_float(m.get("final_capital")),
+            "nLiquidations": int(safe_float(m.get("n_liquidations"))),
+            "missedSignals": int(safe_float(m.get("missed_signals"))),
         },
         "comparison": {
             "sumIsolatedReturnPct": round(sum_isolated, 2),
-            "portfolioReturnPct": round(_safe_float(m.get("total_return")) * 100, 2),
+            "portfolioReturnPct": round(safe_float(m.get("total_return")) * 100, 2),
         },
         "perSymbol": result["per_symbol"],
         "equityCurve": equity_curve,
     }
-
-
-def _write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=True, indent=2)
 
 
 def main() -> None:
@@ -684,7 +625,7 @@ def main() -> None:
     )
 
     backtest_path = out_dir / "backtest.latest.json"
-    _write_json(backtest_path, backtest_payload)
+    write_json(backtest_path, backtest_payload)
     print(f"\nWrote {backtest_path}")
 
     # ── Backtest de cartera (capital compartido) ──
@@ -696,7 +637,7 @@ def main() -> None:
             portfolio_contexts=portfolio_contexts,
         )
         portfolio_path = out_dir / "portfolio.latest.json"
-        _write_json(portfolio_path, portfolio_payload)
+        write_json(portfolio_path, portfolio_payload)
         print(f"Wrote {portfolio_path}")
         if portfolio_payload.get("status") == "available":
             pm = portfolio_payload["metrics"]
