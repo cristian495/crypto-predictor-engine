@@ -27,7 +27,7 @@ import pandas as pd
 
 
 from downtrend_breakout.config import FEE_PCT, SLIPPAGE_PCT, TRAIL_ACTIVATION_R, TRAIL_ATR_MULT
-from shared.data_loader import fetch_ohlcv
+from shared.data_loader import fetch_ohlcv, drop_unclosed_last_bar
 
 TIMEFRAME = "1h"
 
@@ -181,6 +181,9 @@ def run(log_path: Path, results_path: Path, summary_path: Path, backtest_json: P
         days_needed = (pd.Timestamp.now(tz="UTC") - earliest).days + 3
         try:
             candles = fetch_ohlcv(symbol, timeframe=TIMEFRAME, days=max(3, days_needed))
+            # Resolver solo contra velas CERRADAS: la vela en curso tiene high/low/close
+            # provisionales y podría falsear un stop/TP que aún no ha ocurrido.
+            candles = drop_unclosed_last_bar(candles, TIMEFRAME)
         except Exception as e:
             print(f"  {symbol:<10} ERROR velas: {e}")
             continue

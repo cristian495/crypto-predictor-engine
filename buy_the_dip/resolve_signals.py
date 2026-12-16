@@ -34,7 +34,7 @@ import pandas as pd
 
 
 from buy_the_dip.config import FEE_PCT, SLIPPAGE_PCT
-from shared.data_loader import fetch_ohlcv
+from shared.data_loader import fetch_ohlcv, drop_unclosed_last_bar
 from buy_the_dip.backtest import _finalize_trade, liquidation_price_long
 
 TIMEFRAME = "1h"
@@ -230,6 +230,8 @@ def run(log_path: Path, results_path: Path, summary_path: Path,
         days_needed = (pd.Timestamp.now(tz="UTC") - earliest).days + 2
         try:
             candles = fetch_ohlcv(symbol, timeframe=TIMEFRAME, days=max(2, days_needed))
+            # Resolver solo contra velas CERRADAS (la en curso tiene OHLC provisional).
+            candles = drop_unclosed_last_bar(candles, TIMEFRAME)
         except Exception as e:
             print(f"  {symbol:<10} ERROR bajando velas: {e}")
             continue
