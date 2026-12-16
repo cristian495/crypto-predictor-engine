@@ -318,6 +318,27 @@ def load_all_data(symbol: str = "BTC/USDT",
     return ohlcv
 
 
+def drop_unclosed_last_bar(df: pd.DataFrame, timeframe: str = "1h") -> pd.DataFrame:
+    """Descarta la última vela si todavía no ha cerrado.
+
+    Binance devuelve la vela de la hora/periodo EN CURSO como última fila, con
+    un close provisional. Para señales en vivo hay que evaluar solo velas
+    CERRADAS: una vela cerró cuando timestamp + duración <= ahora (UTC).
+    Sin esto, un scan a mitad de vela ve un close provisional que casi nunca
+    coincide con la condición real y pierde señales.
+    """
+    if df is None or len(df) == 0:
+        return df
+    bar = pd.Timedelta(timeframe.replace("h", "H").replace("m", "min"))
+    now = pd.Timestamp.now("UTC")
+    ts = pd.to_datetime(df["timestamp"].iloc[-1])
+    if ts.tzinfo is None:
+        ts = ts.tz_localize("UTC")
+    if ts + bar > now:
+        return df.iloc[:-1].copy()
+    return df
+
+
 if __name__ == "__main__":
     df = load_all_data("BTC/USDT", "1h", 30)
     print(df.tail())

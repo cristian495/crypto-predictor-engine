@@ -32,7 +32,7 @@ from pathlib import Path
 
 
 from buy_the_dip.config import TIMEFRAME, DEFAULT_SYMBOLS, get_symbol_signal_params
-from shared.data_loader import fetch_ohlcv
+from shared.data_loader import fetch_ohlcv, drop_unclosed_last_bar
 from buy_the_dip.strategy import (
     add_dip_features, generate_signals, compute_exit_levels,
     load_regime_if_enabled, apply_regime_filter, evaluate_buy_filters,
@@ -51,6 +51,9 @@ def _detect_signal(symbol: str, regime=None) -> dict | None:
     signal_params = get_symbol_signal_params(symbol)
 
     df = fetch_ohlcv(symbol, timeframe=TIMEFRAME, days=LOOKBACK_DAYS)
+    # Evaluar solo velas CERRADAS: Binance devuelve la vela en curso como última
+    # fila (close provisional) y el scan perdería/falsearía señales (ver downtrend).
+    df = drop_unclosed_last_bar(df, TIMEFRAME)
     df = add_dip_features(df)
     df = generate_signals(
         df,

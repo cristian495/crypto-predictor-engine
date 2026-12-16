@@ -35,7 +35,7 @@ from pathlib import Path
 
 from downtrend_breakout.config import TIMEFRAME, DEFAULT_SYMBOLS, MODE_DEFAULT
 from downtrend_breakout.main import _resolve_symbol_params, _evaluate_downtrend_conditions
-from shared.data_loader import fetch_ohlcv
+from shared.data_loader import fetch_ohlcv, drop_unclosed_last_bar
 from downtrend_breakout.strategy import add_features, generate_signals
 from downtrend_breakout.backtest import compute_exit_levels
 
@@ -47,7 +47,8 @@ LOOKBACK_DAYS = 150
 
 def _fetch_btc(days: int):
     try:
-        return fetch_ohlcv("BTC/USDT", timeframe=TIMEFRAME, days=days)
+        df = fetch_ohlcv("BTC/USDT", timeframe=TIMEFRAME, days=days)
+        return drop_unclosed_last_bar(df, TIMEFRAME)
     except Exception:
         return None
 
@@ -60,6 +61,11 @@ def _detect_signal(symbol: str, btc_df=None) -> dict | None:
     params = _resolve_symbol_params(symbol)
 
     df = fetch_ohlcv(symbol, timeframe=TIMEFRAME, days=LOOKBACK_DAYS)
+    # Binance devuelve la vela de la hora EN CURSO (sin cerrar) como última fila.
+    # El scan corre al minuto :05, así que su close es provisional y casi nunca
+    # coincide con la condición real -> perdíamos señales. Evaluamos solo velas
+    # CERRADAS descartando la última si aún no ha cerrado.
+    df = drop_unclosed_last_bar(df, TIMEFRAME)
     df = add_features(df, btc_df=btc_df)
     df = generate_signals(df, symbol_params=params, mode=MODE_DEFAULT)
 
